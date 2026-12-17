@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NafasKota — Bersihkan Udara Jakarta</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #8c7b6b;
+      user-select: none;
+    }
+    canvas#world {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: pointer;
+    }
+
+    /* Clean tactile SimCity-style floating HUD */
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .panel {
+      pointer-events: auto;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      color: #1e293b;
+    }
+
+    .brand-pill {
+      padding: 10px 16px;
+      display: flex; align-items: center; gap: 12px;
+    }
+    .brand-pill h1 {
+      font-family: Georgia, serif; font-size: 1.2rem; color: #0f3d3e; line-height: 1.1;
+    }
+    .brand-pill span { font-size: 0.76rem; color: #64748b; font-weight: 600; }
+    .day-chip {
+      background: #f1f5f9; color: #0f172a; font-size: 0.76rem; font-weight: 700;
+      padding: 4px 10px; border-radius: 999px;
+    }
+
+    .ispu-pill {
+      padding: 10px 18px;
+      display: flex; align-items: center; gap: 16px;
+      min-width: 300px;
+    }
+    .ispu-badge {
+      padding: 6px 12px; border-radius: 10px;
+      font-weight: 800; font-size: 1.15rem; color: #fff;
+      min-width: 68px; text-align: center;
+      transition: background 0.35s ease;
+    }
+    .ispu-info { flex: 1; }
+    .ispu-info .cat { font-weight: 800; font-size: 0.9rem; }
+    .ispu-info .pm { font-size: 0.76rem; color: #475569; margin-bottom: 4px; }
+    .goal-track {
+      width: 100%; height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden;
+    }
+    .goal-fill {
+      height: 100%; width: 0%; background: #16a34a; border-radius: 999px;
+      transition: width 0.35s ease, background 0.35s ease;
+    }
+
+    .right-stats {
+      padding: 8px 12px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .budget-box { padding: 0 6px; }
+    .budget-box .lbl { font-size: 0.68rem; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .budget-box .amt { font-size: 1.05rem; font-weight: 800; color: #0f3d3e; font-variant-numeric: tabular-nums; }
+
+    .btn-sm {
+      cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #1e293b;
+      font-size: 0.76rem; font-weight: 700; padding: 7px 11px; border-radius: 9px;
+      transition: all 0.15s;
+    }
+    .btn-sm:hover { background: #f8fafc; border-color: #94a3b8; }
+    .btn-sm.active { background: #b45309; color: #fff; border-color: #b45309; }
+    .btn-sm.next { background: #0f3d3e; color: #fff; border-color: #0f3d3e; }
+    .btn-sm.next:hover { background: #155354; }
+
+    /* Floating inspector card (right side) */
+    .inspector {
+      position: fixed; top: 88px; right: 14px; width: 276px;
+      padding: 14px 16px; z-index: 9;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .inspector .loc-name { font-weight: 800; font-size: 0.96rem; color: #0f172a; }
+    .inspector .loc-sub { font-size: 0.75rem; color: #64748b; margin-bottom: 8px; }
+    .inspector .loc-stats {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
+      padding: 8px 10px; margin-bottom: 10px;
+    }
+    .inspector .loc-ispu { font-size: 1.25rem; font-weight: 800; }
+    .inspector .loc-pm { font-size: 0.75rem; color: #475569; text-align: right; }
+    .inspector .rec-box {
+      font-size: 0.79rem; line-height: 1.38; color: #1e293b;
+      background: #fffbeb; border-left: 3px solid #d97706;
+      padding: 8px 10px; border-radius: 0 8px 8px 0; margin-bottom: 10px;
+    }
+    .inspector .rec-box.good { background: #ecfdf5; border-left-color: #16a34a; }
+    .inspector .rec-box.bad { background: #fef2f2; border-left-color: #dc2626; }
+    .inspector .fc-lbl {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 4px;
+    }
+    canvas#sparkline { width: 100%; height: 46px; display: block; }
+
+    /* Bottom SimCity build dock */
+    .dock-wrap {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      pointer-events: none; z-index: 10;
+    }
+    .hint-pill {
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.78); color: #fff;
+      font-size: 0.78rem; font-weight: 600; padding: 6px 14px; border-radius: 999px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+    .dock {
+      pointer-events: auto;
+      display: flex; gap: 8px; padding: 8px;
+      overflow-x: auto; max-width: 100%;
+    }
+    .tool {
+      cursor: pointer; border: 2px solid transparent;
+      background: #f8fafc; border-radius: 11px;
+      padding: 8px 11px; min-width: 108px; text-align: center;
+      transition: transform 0.14s, border-color 0.14s, background 0.14s;
+      flex-shrink: 0;
+    }
+    .tool:hover { transform: translateY(-2px); background: #fff; border-color: #cbd5e1; }
+    .tool.selected {
+      background: #ecfdf5; border-color: #0f766e; transform: translateY(-3px);
+      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22);
+    }
+    .tool.disabled { opacity: 0.45; cursor: not-allowed; }
+    .tool .ico { font-size: 1.45rem; line-height: 1.1; }
+    .tool .tname { font-size: 0.74rem; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .tool .tmeta { font-size: 0.68rem; color: #475569; margin-top: 1px; }
+    .tool .tmeta b { color: #0f766e; }
+
+    /* Victory & Intro Modal */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(4px);
+      display: grid; place-items: center; z-index: 30; padding: 20px;
+    }
+    .modal-bg.hidden { display: none; }
+    .modal {
+      background: #fff; border-radius: 18px; max-width: 440px; width: 100%;
+      padding: 26px 24px; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.28);
+    }
+    .modal .emoji { font-size: 2.8rem; margin-bottom: 6px; }
+    .modal h2 { font-family: Georgia, serif; font-size: 1.55rem; color: #0f3d3e; margin-bottom: 8px; }
+    .modal p { font-size: 0.88rem; color: #475569; line-height: 1.5; margin-bottom: 16px; }
+    .modal-stats {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px;
+    }
+    .mstat {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px;
+    }
+    .mstat .v { font-size: 1.25rem; font-weight: 800; color: #0f3d3e; }
+    .mstat .k { font-size: 0.72rem; color: #64748b; }
+    .btn-primary {
+      cursor: pointer; background: #0f3d3e; color: #fff; border: none;
+      font-size: 0.92rem; font-weight: 700; padding: 11px 24px; border-radius: 10px;
+      width: 100%;
+    }
+    .btn-primary:hover { background: #155354; }
+
+    @media (max-width: 820px) {
+      .inspector { display: none; }
+      .ispu-pill { min-width: 0; flex: 1; }
+      .brand-pill span { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="world"></canvas>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="panel brand-pill">
+      <div>
+        <h1>NafasKota</h1>
+        <span>Jakarta • SDG #11</span>
+      </div>
+      <div class="day-chip" id="dayChip">Hari 1</div>
+    </div>
+
+    <div class="panel ispu-pill">
+      <div class="ispu-badge" id="ispuBadge">224</div>
+      <div class="ispu-info">
+        <div class="cat" id="ispuCat">Sangat Tidak Sehat</div>
+        <div class="pm" id="pmText">PM2.5: 174 µg/m³ • Target: ISPU ≤ 50</div>
+        <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
+      </div>
+    </div>
+
+    <div class="panel right-stats">
+      <div class="budget-box">
+        <div class="lbl">Anggaran</div>
+        <div class="amt" id="budgetAmt">Rp 140M</div>
+      </div>
+      <button class="btn-sm" id="btnVuln" onclick="toggleVulnerable()" title="Aktifkan peringatan dini anak, lansia & asma">Mode: Umum</button>
+      <button class="btn-sm next" onclick="nextDay()">Hari Berikutnya ▶</button>
+      <button class="btn-sm" onclick="resetGame()">Reset</button>
+    </div>
+  </div>
+
+  <!-- Floating Landmark Inspector -->
+  <div class="panel inspector" id="inspector">
+    <div class="loc-name" id="locName">Monas &amp; Merdeka</div>
+    <div class="loc-sub" id="locSub">Klik landmark untuk lihat detail udara</div>
+    <div class="loc-stats">
+      <div>
+        <div style="font-size:0.68rem;color:#64748b;font-weight:700;">ISPU LOKAL</div>
+        <div class="loc-ispu" id="locIspu">224</div>
+      </div>
+      <div class="loc-pm">
+        <div id="locPm">PM2.5: 174 µg/m³</div>
+        <div id="locCat" style="font-weight:700;">Sangat Tidak Sehat</div>
+      </div>
+    </div>
+    <div class="rec-box bad" id="locRec"></div>
+    <div class="fc-lbl">Prediksi PM2.5 — 24 Jam ke Depan</div>
+    <canvas id="sparkline" width="240" height="46"></canvas>
+  </div>
+
+  <!-- Bottom Build Dock -->
+  <div class="dock-wrap">
+    <div class="hint-pill" id="hintPill">Pilih solusi di bawah, lalu klik petak yang menyala di peta Jakarta!</div>
+    <div class="panel dock" id="dock"></div>
+  </div>
+
+  <!-- Intro Modal -->
+  <div class="modal-bg" id="introModal">
+    <div class="modal">
+      <div class="emoji">🌫️🏙️</div>
+      <h2>Selamatkan Udara Jakarta!</h2>
+      <p>
+        Polusi udara Jakarta sedang menumpuk (<b>ISPU 224 — Sangat Tidak Sehat</b>) akibat macet, asap pabrik, dan pembakaran sampah.
+        Bangun taman kota, MRT, filter pabrik, dan solusi hijau lainnya untuk menurunkan polusi hingga status <b>BAIK (ISPU ≤ 50)</b>!
+      </p>
+      <div class="modal-stats">
+        <div class="mstat"><div class="v" style="color:#dc2626;">224</div><div class="k">ISPU Awal</div></div>
+        <div class="mstat"><div class="v" style="color:#16a34a;">≤ 50</div><div class="k">Target ISPU Baik</div></div>
+      </div>
+      <button class="btn-primary" onclick="closeIntro()">Mulai Bermain</button>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div class="modal-bg hidden" id="winModal">
+    <div class="modal">
+      <div class="emoji">🌤️🎉</div>
+      <h2>Jakarta Kembali Cerah!</h2>
+      <p id="winDesc">Langit Jakarta kini biru dan aman untuk beraktivitas luar ruangan bagi seluruh warga.</p>
+      <div class="modal-stats">
+        <div class="mstat"><div class="v" id="winIspu">42</div><div class="k">ISPU Akhir (Baik)</div></div>
+        <div class="mstat"><div class="v" id="winDays">3 Hari</div><div class="k">Waktu Pemulihan</div></div>
+      </div>
+      <button class="btn-primary" onclick="resetGame()">Main Lagi</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('world');
+    const ctx = canvas.getContext('2d');
+    const GRID = 6;
+
+    function pm25ToISPU(pm) {
+      pm = Math.max(0, pm);
+      const bp = [
+        [0, 15.5, 0, 50],
+        [15.6, 55.4, 51, 100],
+        [55.5, 150.4, 101, 200],
+        [150.5, 250.4, 201, 300],
+        [250.5, 500, 301, 500],
+      ];
+      for (const [cLo, cHi, iLo, iHi] of bp) {
+        if (pm <= cHi) return Math.round(((iHi - iLo) / (cHi - cLo)) * (pm - cLo) + iLo);
+      }
+      return 350;
+    }
+
+    function getISPUInfo(ispu) {
+      if (ispu <= 50) return { label: 'Baik', color: '#16a34a', cls: 'good' };
+      if (ispu <= 100) return { label: 'Sedang', color: '#0284c7', cls: 'good' };
+      if (ispu <= 200) return { label: 'Tidak Sehat', color: '#d97706', cls: '' };
+      if (ispu <= 300) return { label: 'Sangat Tidak Sehat', color: '#dc2626', cls: 'bad' };
+      return { label: 'Berbahaya', color: '#111827', cls: 'bad' };
+    }
+
+    function getRecommendation(ispu, vulnerable) {
+      if (ispu <= 50) return vulnerable
+        ? 'Udara bersih! Aman untuk anak, lansia, dan penderita asma beraktivitas di luar.'
+        : 'Udara sangat segar. Cocok untuk olahraga atau jalan pagi di luar ruangan.';
+      if (ispu <= 100) return vulnerable
+        ? 'Kelompok rentan sebaiknya kurangi olahraga berat di luar dan bawa obat/inhaler.'
+        : 'Cukup aman untuk aktivitas luar, namun tetap pantau kondisi saat jam macet.';
+      if (ispu <= 200) return vulnerable
+        ? 'Peringatan dini: anak, lansia & asma dianjurkan tetap di dalam ruangan dengan ventilasi tertutup.'
+        : 'Pakai masker saat keluar dan tunda olahraga berat di luar ruangan.';
+      return vulnerable
+        ? 'Bahaya tinggi! Kelompok rentan wajib tetap di dalam ruangan & gunakan masker N95 bila darurat.'
+        : 'Hindari aktivitas luar ruangan, tutup jendela, dan wajib pakai masker N95/KF94.';
+    }
+
+    const TOOLS = [
+      { id: 'inspect', ico: '🔍', name: 'Cek Area', cost: 0, drop: 0, target: ['any'], hint: 'Klik landmark mana saja untuk melihat ISPU lokal & rekomendasi.' },
+      { id: 'park', ico: '🌳', name: 'Taman Kota', cost: 15, drop: 20, target: ['empty', 'monas', 'gbk'], hint: 'Klik petak kosong, Monas, atau GBK untuk menanam hutan kota (-20 PM2.5).' },
+      { id: 'scrubber', ico: '🏭', name: 'Filter Pabrik', cost: 22, drop: 38, target: ['factory'], hint: 'Klik Kawasan Pabrik Pulogadung untuk pasang filter asap cerobong (-38 PM2.5).' },
+      { id: 'waste', ico: '♻️', name: 'Bank Sampah', cost: 14, drop: 26, target: ['kampung'], hint: 'Klik Permukiman Padat / Pembakaran Sampah untuk hentikan asap (-26 PM2.5).' },
+      { id: 'mrt', ico: '🚆', name: 'Stasiun MRT', cost: 26, drop: 32, target: ['empty', 'hi'], hint: 'Klik petak kosong atau dekat Bundaran HI untuk bangun MRT & kurangi macet (-32 PM2.5).' },
+      { id: 'solar', ico: '☀️', name: 'Panel Surya', cost: 18, drop: 22, target: ['scbd', 'kotatua'], hint: 'Klik SCBD Sudirman atau Kota Tua untuk pasang energi surya & atap hijau (-22 PM2.5).' },
+    ];
+
+    function createInitialMap() {
+      const m = [];
+      for (let r = 0; r < GRID; r++) {
+        const row = [];
+        for (let c = 0; c < GRID; c++) {
+          let type = 'empty', name = 'Lahan Kota', localBias = 0, label = '';
+          if (r === 2 && c !== 2) { type = 'road'; name = 'Jl. Sudirman–Thamrin'; localBias = 16; }
+          if (c === 2 && r !== 2) { type = 'road'; name = 'Jl. Gatot Subroto'; localBias = 14; }
+          if (r === 2 && c === 2) { type = 'hi'; name = 'Bundaran HI'; localBias = 18; label = 'Bundaran HI'; }
+          if (r === 1 && c === 3) { type = 'monas'; name = 'Monas & Merdeka'; localBias = 6; label = 'Monas'; }
+          if (r === 3 && c === 1) { type = 'scbd'; name = 'SCBD Sudirman'; localBias = 15; label = 'SCBD'; }
+          if (r === 3 && c === 3) { type = 'gbk'; name = 'GBK Senayan'; localBias = 4; label = 'GBK'; }
+          if (r === 0 && c === 1) { type = 'kotatua'; name = 'Kota Tua Fatahillah'; localBias = 8; label = 'Kota Tua'; }
+          if (r === 0 && c === 4) { type = 'factory'; name = 'Industri Pulogadung'; localBias = 42; label = 'Pulogadung'; }
+          if (r === 4 && c === 4) { type = 'factory'; name = 'Pabrik Cakung'; localBias = 36; label = 'Cakung'; }
+          if (r === 1 && c === 0) { type = 'kampung'; name = 'Permukiman Tambora'; localBias = 28; label = 'Tambora'; }
+          if (r === 4 && c === 0) { type = 'kampung'; name = 'Permukiman Cilincing'; localBias = 24; label = 'Cilincing'; }
+          if (r === 5 && c === 3) { type = 'kampung'; name = 'Permukiman Bekasi Barat'; localBias = 22; label = 'Bekasi Barat'; }
+          row.push({ r, c, type, name, label, localBias, upgrade: null, bounce: 0, builtPark: false, builtMrt: false });
+        }
+        m.push(row);
+      }
+      return m;
+    }
+
+    let map = [], day = 1, budget = 140, basePM = 174, reductionPM = 0, mrtCount = 0;
+    let selectedTool = 'park', selectedTile = { r: 1, c: 3 }, hoverTile = null;
+    let vulnerableMode = false, won = false, time = 0, displayPM = 174;
+    let smokes = [], floaters = [], cars = [], birds = [], confetti = [];
+
+    function initEntities() {
+      cars = [];
+      const colors = ['#ef4444', '#f59e0b', '#3b82f6', '#ffffff', '#64748b', '#10b981'];
+      for (let i = 0; i < 14; i++) {
+        cars.push({
+          horiz: i % 2 === 0,
+          pos: Math.random() * GRID,
+          dir: i % 4 < 2 ? 1 : -1,
+          speed: 0.45 + Math.random() * 0.35,
+          color: colors[i % colors.length],
+          lane: i % 4 < 2 ? -0.14 : 0.14,
+        });
+      }
+      birds = [];
+      for (let i = 0; i < 8; i++) {
+        birds.push({ x: Math.random() * 1400, y: 70 + Math.random() * 180, vx: 18 + Math.random() * 20, phase: Math.random() * Math.PI * 2 });
+      }
+      smokes = []; floaters = []; confetti = [];
+    }
+
+    function currentPM() { return Math.max(8, basePM - reductionPM + Math.sin(day * 1.3) * 3); }
+    function tilePM(tile) {
+      let local = currentPM() + tile.localBias;
+      if (tile.upgrade) local -= 32;
+      if (tile.builtPark) local -= 18;
+      if (tile.builtMrt) local -= 20;
+      return Math.max(6, Math.round(local));
+    }
+
+    function isValidTarget(tile, tool) {
+      if (tool.id === 'inspect') return true;
+      if (!tool.target.includes(tile.type)) return false;
+      if (tool.id === 'park' && tile.builtPark) return false;
+      if (tool.id === 'mrt' && tile.builtMrt) return false;
+      if (['scrubber', 'waste', 'solar'].includes(tool.id) && tile.upgrade) return false;
+      return true;
+    }
+
+    let tileW = 104, tileH = 52, originX = 0, originY = 0;
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const minDim = Math.min(window.innerWidth, window.innerHeight * 1.45);
+      tileW = Math.max(58, Math.min(116, minDim / 7.2));
+      tileH = tileW * 0.5;
+      originX = window.innerWidth / 2 - (window.innerWidth > 900 ? 70 : 0);
+      originY = window.innerHeight * 0.25;
+    }
+    window.addEventListener('resize', resize);
+
+    function isoToScreen(r, c) { return { x: originX + (c - r) * (tileW / 2), y: originY + (c + r) * (tileH / 2) }; }
+    function screenToIso(sx, sy) {
+      const dx = sx - originX, dy = sy - originY;
+      const c = Math.floor((dx / (tileW / 2) + dy / (tileH / 2)) / 2);
+      const r = Math.floor((dy / (tileH / 2) - dx / (tileW / 2)) / 2);
+      return (r >= 0 && r < GRID && c >= 0 && c < GRID) ? { r, c } : null;
+    }
+
+    function lerpColor(a, b, t) {
+      t = Math.max(0, Math.min(1, t));
+      const ah = parseInt(a.slice(1), 16), bh = parseInt(b.slice(1), 16);
+      const ar = (ah >> 16) & 255, ag = (ah >> 8) & 255, ab = ah & 255;
+      const br = (bh >> 16) & 255, bg = (bh >> 8) & 255, bb = bh & 255;
+      return `rgb(${Math.round(ar + (br - ar) * t)},${Math.round(ag + (bg - ag) * t)},${Math.round(ab + (bb - ab) * t)})`;
+    }
+
+    function drawDiamond(x, y, w, h, fill, stroke, lw = 1) {
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x + w / 2, y + h / 2);
+      ctx.lineTo(x, y + h); ctx.lineTo(x - w / 2, y + h / 2);
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    }
+
+    function drawBox(x, y, w, h, height, topC, leftC, rightC) {
+      const hw = w / 2, hh = h / 2;
+      ctx.beginPath(); ctx.moveTo(x - hw, y); ctx.lineTo(x, y + hh); ctx.lineTo(x, y + hh - height); ctx.lineTo(x - hw, y - height); ctx.closePath();
+      ctx.fillStyle = leftC; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, y + hh); ctx.lineTo(x + hw, y); ctx.lineTo(x + hw, y - height); ctx.lineTo(x, y + hh - height); ctx.closePath();
+      ctx.fillStyle = rightC; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, y - hh - height); ctx.lineTo(x + hw, y - height); ctx.lineTo(x, y + hh - height); ctx.lineTo(x - hw, y - height); ctx.closePath();
+      ctx.fillStyle = topC; ctx.fill();
+    }
+
+    function drawTree(x, y, s, clean) {
+      ctx.fillStyle = '#6b4f35';
+      ctx.fillRect(x - 2 * s, y - 9 * s, 4 * s, 10 * s);
+      ctx.fillStyle = clean ? '#16a34a' : '#657a3c';
+      ctx.beginPath(); ctx.arc(x, y - 13 * s, 8 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = clean ? '#22c55e' : '#7f9150';
+      ctx.beginPath(); ctx.arc(x - 2.5 * s, y - 15 * s, 5 * s, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function drawTile(tile, pollution) {
+      const { x, y } = isoToScreen(tile.r, tile.c);
+      const cx = x, cy = y + tileH / 2, s = tileW / 100;
+      const clean = pollution < 0.45;
+      const bounceY = Math.sin(tile.bounce * Math.PI) * 10 * s;
+
+      let grass = lerpColor('#68b864', '#9c926d', pollution * 0.85);
+      if (tile.builtPark) grass = '#4ade80';
+      if (tile.type === 'road' || tile.type === 'hi') grass = '#475569';
+      if (tile.type === 'factory') grass = '#94a3b8';
+
+      drawDiamond(x, y, tileW, tileH, grass, 'rgba(15,23,42,0.12)', 1);
+      if (tile.r === GRID - 1) {
+        ctx.beginPath(); ctx.moveTo(x - tileW / 2, y + tileH / 2); ctx.lineTo(x, y + tileH);
+        ctx.lineTo(x, y + tileH + 14 * s); ctx.lineTo(x - tileW / 2, y + tileH / 2 + 14 * s); ctx.closePath();
+        ctx.fillStyle = '#5c4d3c'; ctx.fill();
+      }
+      if (tile.c === GRID - 1) {
+        ctx.beginPath(); ctx.moveTo(x + tileW / 2, y + tileH / 2); ctx.lineTo(x, y + tileH);
+        ctx.lineTo(x, y + tileH + 14 * s); ctx.lineTo(x + tileW / 2, y + tileH / 2 + 14 * s); ctx.closePath();
+        ctx.fillStyle = '#473a2c'; ctx.fill();
+      }
+
+      const tool = TOOLS.find(t => t.id === selectedTool);
+      if (tool && tool.id !== 'inspect' && isValidTarget(tile, tool) && budget >= tool.cost) {
+        const pulse = 0.28 + Math.sin(time * 5) * 0.14;
+        drawDiamond(x, y, tileW - 3, tileH - 1.5, `rgba(16,185,129,${pulse})`, '#059669', 2);
+      }
+      if (hoverTile && hoverTile.r === tile.r && hoverTile.c === tile.c) {
+        drawDiamond(x, y, tileW - 2, tileH - 1, 'rgba(255,255,255,0.22)', '#ffffff', 2.2);
+      }
+      if (selectedTile && selectedTile.r === tile.r && selectedTile.c === tile.c && tool.id === 'inspect') {
+        drawDiamond(x, y, tileW - 2, tileH - 1, 'rgba(250,204,21,0.18)', '#facc15', 2.5);
+      }
+
+      if (tile.type === 'road') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.6 * s; ctx.setLineDash([5 * s, 5 * s]);
+        ctx.beginPath();
+        if (tile.r === 2) { ctx.moveTo(x - tileW / 4, y + tileH / 4); ctx.lineTo(x + tileW / 4, y + tileH * 0.75); }
+        else { ctx.moveTo(x + tileW / 4, y + tileH / 4); ctx.lineTo(x - tileW / 4, y + tileH * 0.75); }
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.translate(0, -bounceY);
+
+      if (tile.type === 'monas') {
+        drawDiamond(x, y + 3 * s, tileW * 0.85, tileH * 0.85, tile.builtPark ? '#4ade80' : '#cbd5e1', null);
+        drawBox(cx, cy, 42 * s, 21 * s, 12 * s, '#f8fafc', '#cbd5e1', '#94a3b8');
+        drawBox(cx, cy - 12 * s, 30 * s, 15 * s, 8 * s, '#ffffff', '#e2e8f0', '#cbd5e1');
+        drawBox(cx, cy - 20 * s, 11 * s, 5.5 * s, 52 * s, '#ffffff', '#f1f5f9', '#cbd5e1');
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.moveTo(cx, cy - 86 * s);
+        ctx.quadraticCurveTo(cx + 6 * s, cy - 76 * s, cx, cy - 71 * s);
+        ctx.quadraticCurveTo(cx - 6 * s, cy - 76 * s, cx, cy - 86 * s); ctx.fill();
+        if (tile.builtPark) {
+          drawTree(cx - 26 * s, cy + 4 * s, s * 0.9, true);
+          drawTree(cx + 26 * s, cy + 4 * s, s * 0.9, true);
+          drawTree(cx, cy + 16 * s, s * 0.8, true);
+        }
+      } else if (tile.type === 'hi') {
+        ctx.fillStyle = clean ? '#38bdf8' : '#64748b';
+        ctx.beginPath(); ctx.ellipse(cx, cy, 24 * s, 12 * s, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath(); ctx.ellipse(cx, cy, 10 * s, 5 * s, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f8fafc'; ctx.fillRect(cx - 2.5 * s, cy - 18 * s, 5 * s, 18 * s);
+        ctx.fillStyle = '#92400e'; ctx.fillRect(cx - 4 * s, cy - 23 * s, 8 * s, 5 * s);
+      } else if (tile.type === 'scbd') {
+        const glassL = tile.upgrade === 'solar' ? '#0284c7' : '#334155';
+        const glassR = tile.upgrade === 'solar' ? '#0369a1' : '#1e293b';
+        drawBox(cx - 16 * s, cy - 2 * s, 20 * s, 10 * s, 44 * s, '#93c5fd', glassL, glassR);
+        drawBox(cx + 14 * s, cy - 1 * s, 20 * s, 10 * s, 36 * s, '#bae6fd', glassL, glassR);
+        drawBox(cx, cy + 7 * s, 24 * s, 12 * s, 58 * s, tile.upgrade === 'solar' ? '#1e3a8a' : '#cbd5e1', glassL, glassR);
+        if (tile.upgrade === 'solar') {
+          ctx.fillStyle = '#4ade80'; ctx.fillRect(cx - 5 * s, cy - 52 * s, 10 * s, 3 * s);
+          drawTree(cx - 16 * s, cy - 45 * s, s * 0.45, true);
+        }
+      } else if (tile.type === 'gbk') {
+        ctx.fillStyle = tile.builtPark ? '#4ade80' : '#86efac';
+        ctx.beginPath(); ctx.ellipse(cx, cy, 32 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath(); ctx.ellipse(cx, cy - 8 * s, 32 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2 * s; ctx.stroke();
+        ctx.fillStyle = clean ? '#16a34a' : '#65a30d';
+        ctx.beginPath(); ctx.ellipse(cx, cy - 8 * s, 20 * s, 10 * s, 0, 0, Math.PI * 2); ctx.fill();
+        if (tile.builtPark) {
+          drawTree(cx - 28 * s, cy + 10 * s, s * 0.75, true);
+          drawTree(cx + 28 * s, cy + 10 * s, s * 0.75, true);
+        }
+      } else if (tile.type === 'kotatua') {
+        drawBox(cx, cy + 4 * s, 46 * s, 22 * s, 18 * s, '#b45309', '#fef3c7', '#fde68a');
+        drawBox(cx, cy - 14 * s, 12 * s, 6 * s, 12 * s, '#92400e', '#fef3c7', '#fde68a');
+        if (tile.upgrade === 'solar') { ctx.fillStyle = '#1d4ed8'; ctx.fillRect(cx - 12 * s, cy - 16 * s, 24 * s, 5 * s); }
+      } else if (tile.type === 'factory') {
+        drawBox(cx, cy + 4 * s, 48 * s, 24 * s, 20 * s, tile.upgrade ? '#cbd5e1' : '#64748b', '#94a3b8', '#475569');
+        drawBox(cx - 14 * s, cy - 12 * s, 8 * s, 4 * s, 28 * s, tile.upgrade ? '#10b981' : '#334155', '#64748b', '#334155');
+        drawBox(cx + 6 * s, cy - 14 * s, 8 * s, 4 * s, 24 * s, tile.upgrade ? '#10b981' : '#334155', '#64748b', '#334155');
+        if (Math.random() < (tile.upgrade ? 0.08 : 0.35)) {
+          smokes.push({ x: cx - 14 * s, y: cy - 42 * s, vx: 6 + Math.random() * 8, vy: -14 - Math.random() * 10, r: (4 + Math.random() * 5) * s, life: 1, clean: Boolean(tile.upgrade) });
+        }
+      } else if (tile.type === 'kampung') {
+        for (const [ox, oy, roof] of [[-16, -2, '#c2410c'], [10, -4, '#b91c1c'], [-4, 9, '#d97706'], [18, 6, '#9a3412']]) {
+          drawBox(cx + ox * s, cy + oy * s, 16 * s, 8 * s, 10 * s, roof, '#fef3c7', '#e2e8f0');
+        }
+        if (tile.upgrade === 'waste') {
+          drawBox(cx - 18 * s, cy + 12 * s, 12 * s, 6 * s, 8 * s, '#16a34a', '#22c55e', '#15803d');
+        } else if (Math.random() < 0.25) {
+          smokes.push({ x: cx - 14 * s, y: cy + 8 * s, vx: 4 + Math.random() * 6, vy: -10 - Math.random() * 8, r: (3.5 + Math.random() * 4) * s, life: 1, clean: false });
+        }
+      }
+
+      if (tile.type === 'empty' && tile.builtPark) {
+        drawTree(cx - 14 * s, cy - 2 * s, s, true);
+        drawTree(cx + 14 * s, cy - 2 * s, s, true);
+        drawTree(cx, cy + 8 * s, s * 1.15, true);
+        drawTree(cx - 4 * s, cy - 10 * s, s * 0.8, true);
+      }
+      if (tile.builtMrt) {
+        drawBox(cx, cy + 2 * s, 44 * s, 18 * s, 13 * s, '#0284c7', '#f8fafc', '#cbd5e1');
+        ctx.fillStyle = '#0f3d3e'; ctx.fillRect(cx - 14 * s, cy - 7 * s, 28 * s, 4 * s);
+      }
+
+      ctx.restore();
+    }
+
+    function drawCars() {
+      const visibleCount = Math.max(3, cars.length - mrtCount * 4);
+      const s = tileW / 100;
+      for (let i = 0; i < visibleCount; i++) {
+        const car = cars[i];
+        const p = isoToScreen(car.horiz ? 2 + car.lane : car.pos, car.horiz ? car.pos : 2 + car.lane);
+        ctx.fillStyle = car.color;
+        ctx.fillRect(p.x - 4 * s, p.y + tileH / 2 - 4 * s, 8 * s, 4.5 * s);
+      }
+    }
+
+    function drawLandmarkLabels() {
+      const s = tileW / 100;
+      ctx.font = `700 ${Math.max(9, Math.round(10.5 * s))}px system-ui`;
+      ctx.textAlign = 'center';
+      for (let r = 0; r < GRID; r++) {
+        for (let c = 0; c < GRID; c++) {
+          const tile = map[r][c];
+          if (!tile.label) continue;
+          const p = isoToScreen(r, c);
+          const ly = p.y + tileH + 1;
+          const tw = ctx.measureText(tile.label).width + 10;
+          ctx.fillStyle = 'rgba(255,255,255,0.82)';
+          ctx.beginPath();
+          ctx.roundRect(p.x - tw / 2, ly - 11, tw, 15, 4);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(tile.label, p.x, ly);
+        }
+      }
+    }
+
+    function updateAndDraw(dt) {
+      time += dt;
+      displayPM += (currentPM() - displayPM) * Math.min(1, dt * 4);
+      const pollution = Math.max(0, Math.min(1, (displayPM - 12) / 162));
+
+      const grad = ctx.createLinearGradient(0, 0, 0, window.innerHeight);
+      grad.addColorStop(0, lerpColor('#38bdf8', '#6b5b4d', pollution));
+      grad.addColorStop(1, lerpColor('#bae6fd', '#b8a38c', pollution));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+      ctx.fillStyle = `rgba(255,255,255,${0.25 + (1 - pollution) * 0.6})`;
+      for (let i = 0; i < 4; i++) {
+        const cx = ((i * 380 + time * (10 + i * 3)) % (window.innerWidth + 240)) - 120;
+        const cy = 95 + (i % 2) * 55;
+        ctx.beginPath(); ctx.arc(cx, cy, 28, 0, Math.PI * 2); ctx.arc(cx + 26, cy - 8, 34, 0, Math.PI * 2); ctx.arc(cx + 56, cy, 26, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (pollution < 0.55) {
+        ctx.strokeStyle = `rgba(15,23,42,${(0.55 - pollution) * 1.4})`; ctx.lineWidth = 2;
+        for (const b of birds) {
+          b.x = (b.x + b.vx * dt) % (window.innerWidth + 60);
+          const flap = Math.sin(time * 7 + b.phase) * 4;
+          ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + flap); ctx.lineTo(b.x, b.y); ctx.lineTo(b.x + 6, b.y + flap); ctx.stroke();
+        }
+      }
+
+      for (let r = 0; r < GRID; r++) {
+        for (let c = 0; c < GRID; c++) {
+          const tile = map[r][c];
+          if (tile.bounce > 0) tile.bounce = Math.max(0, tile.bounce - dt * 3.2);
+          drawTile(tile, pollution);
+        }
+      }
+
+      for (const car of cars) {
+        car.pos += car.dir * car.speed * dt;
+        if (car.pos > GRID - 0.1) car.pos = 0.1;
+        if (car.pos < 0.1) car.pos = GRID - 0.1;
+      }
+      drawCars();
+
+      for (let i = smokes.length - 1; i >= 0; i--) {
+        const p = smokes[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.r += 4 * dt; p.life -= dt * 0.65;
+        if (p.life <= 0) { smokes.splice(i, 1); continue; }
+        ctx.fillStyle = p.clean ? `rgba(255,255,255,${p.life * 0.45})` : `rgba(55,50,48,${p.life * 0.62})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      drawLandmarkLabels();
+
+      if (pollution > 0.08) {
+        ctx.fillStyle = `rgba(120, 98, 72, ${pollution * 0.34})`;
+        ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+      }
+
+      for (let i = floaters.length - 1; i >= 0; i--) {
+        const f = floaters[i];
+        f.y -= 32 * dt; f.life -= dt * 0.9;
+        if (f.life <= 0) { floaters.splice(i, 1); continue; }
+        ctx.font = '800 16px system-ui'; ctx.textAlign = 'center';
+        ctx.strokeStyle = `rgba(15,23,42,${f.life * 0.7})`; ctx.lineWidth = 3;
+        ctx.strokeText(f.text, f.x, f.y);
+        ctx.fillStyle = `rgba(255,255,255,${f.life})`; ctx.fillText(f.text, f.x, f.y);
+      }
+
+      for (let i = confetti.length - 1; i >= 0; i--) {
+        const cf = confetti[i];
+        cf.x += cf.vx * dt; cf.y += cf.vy * dt; cf.vy += 180 * dt; cf.life -= dt * 0.45;
+        if (cf.life <= 0) { confetti.splice(i, 1); continue; }
+        ctx.fillStyle = cf.color; ctx.fillRect(cf.x, cf.y, 7, 7);
+      }
+    }
+
+    function renderDock() {
+      document.getElementById('dock').innerHTML = TOOLS.map(t => {
+        const sel = t.id === selectedTool ? ' selected' : '';
+        const dis = t.cost > budget ? ' disabled' : '';
+        const meta = t.cost === 0 ? 'Gratis' : `Rp ${t.cost}M • <b>-${t.drop}</b>`;
+        return `<div class="tool${sel}${dis}" onclick="selectTool('${t.id}')"><div class="ico">${t.ico}</div><div class="tname">${t.name}</div><div class="tmeta">${meta}</div></div>`;
+      }).join('');
+    }
+
+    function selectTool(id) {
+      selectedTool = id;
+      document.getElementById('hintPill').textContent = TOOLS.find(x => x.id === id).hint;
+      renderDock();
+    }
+
+    function drawSparkline(pmNow) {
+      const sc = document.getElementById('sparkline');
+      const sctx = sc.getContext('2d');
+      sctx.clearRect(0, 0, sc.width, sc.height);
+      const pts = [];
+      for (let i = 0; i < 7; i++) {
+        pts.push(Math.max(8, pmNow + Math.sin((i / 6) * Math.PI * 1.6) * 14 - i * (reductionPM > 40 ? 1.8 : 0.2)));
+      }
+      const maxV = Math.max(60, ...pts);
+      sctx.strokeStyle = '#0f766e'; sctx.lineWidth = 2.5; sctx.beginPath();
+      pts.forEach((v, i) => {
+        const px = 8 + (i / 6) * (sc.width - 16), py = sc.height - 8 - (v / maxV) * (sc.height - 16);
+        if (i === 0) sctx.moveTo(px, py); else sctx.lineTo(px, py);
+      });
+      sctx.stroke();
+      pts.forEach((v, i) => {
+        const px = 8 + (i / 6) * (sc.width - 16), py = sc.height - 8 - (v / maxV) * (sc.height - 16);
+        sctx.fillStyle = '#0f3d3e'; sctx.beginPath(); sctx.arc(px, py, 3, 0, Math.PI * 2); sctx.fill();
+      });
+    }
+
+    function updateHUD() {
+      const pm = Math.round(currentPM()), ispu = pm25ToISPU(pm), info = getISPUInfo(ispu);
+      document.getElementById('dayChip').textContent = `Hari ${day}`;
+      document.getElementById('budgetAmt').textContent = `Rp ${budget}M`;
+      const badge = document.getElementById('ispuBadge');
+      badge.textContent = ispu; badge.style.background = info.color;
+      document.getElementById('ispuCat').textContent = info.label;
+      document.getElementById('pmText').textContent = `PM2.5: ${pm} µg/m³ • Target: ISPU ≤ 50`;
+      const prog = Math.max(0, Math.min(100, ((224 - ispu) / (224 - 50)) * 100));
+      const fill = document.getElementById('goalFill');
+      fill.style.width = `${prog}%`; fill.style.background = info.color;
+
+      const tile = map[selectedTile.r][selectedTile.c];
+      const lpm = tilePM(tile), lispu = pm25ToISPU(lpm), linfo = getISPUInfo(lispu);
+      document.getElementById('locName').textContent = tile.name;
+      document.getElementById('locSub').textContent = tile.upgrade ? 'Sudah ditingkatkan ✓' : (tile.builtPark ? 'Ada Taman Kota ✓' : (tile.builtMrt ? 'Ada Stasiun MRT ✓' : 'Klik dengan alat untuk aksi'));
+      document.getElementById('locIspu').textContent = lispu;
+      document.getElementById('locIspu').style.color = linfo.color;
+      document.getElementById('locPm').textContent = `PM2.5: ${lpm} µg/m³`;
+      document.getElementById('locCat').textContent = linfo.label;
+      document.getElementById('locCat').style.color = linfo.color;
+      const rec = document.getElementById('locRec');
+      rec.textContent = getRecommendation(lispu, vulnerableMode);
+      rec.className = 'rec-box ' + linfo.cls;
+      drawSparkline(lpm);
+      renderDock();
+
+      if (!won && ispu <= 50) {
+        won = true;
+        document.getElementById('winIspu').textContent = ispu;
+        document.getElementById('winDays').textContent = `${day} Hari`;
+        document.getElementById('winModal').classList.remove('hidden');
+        const cols = ['#16a34a', '#38bdf8', '#facc15', '#f97316', '#ffffff'];
+        for (let i = 0; i < 80; i++) {
+          confetti.push({ x: window.innerWidth / 2, y: window.innerHeight * 0.35, vx: (Math.random() - 0.5) * 420, vy: -120 - Math.random() * 260, color: cols[i % cols.length], life: 1 });
+        }
+      }
+    }
+
+    function toggleVulnerable() {
+      vulnerableMode = !vulnerableMode;
+      const b = document.getElementById('btnVuln');
+      b.textContent = vulnerableMode ? 'Mode: Rentan' : 'Mode: Umum';
+      b.classList.toggle('active', vulnerableMode);
+      updateHUD();
+    }
+
+    function nextDay() {
+      day += 1; budget += 15;
+      floaters.push({ x: window.innerWidth / 2, y: window.innerHeight * 0.42, text: `Hari ${day}! +Rp 15M`, life: 1.2 });
+      updateHUD();
+    }
+
+    function handleClick(sx, sy) {
+      const hit = screenToIso(sx, sy);
+      if (!hit) return;
+      selectedTile = hit;
+      const tile = map[hit.r][hit.c];
+      const tool = TOOLS.find(t => t.id === selectedTool);
+      if (tool && tool.id !== 'inspect') {
+        if (!isValidTarget(tile, tool)) {
+          document.getElementById('hintPill').textContent = `Tidak bisa pasang ${tool.name} di ${tile.name}.`;
+          updateHUD(); return;
+        }
+        if (budget < tool.cost) {
+          document.getElementById('hintPill').textContent = `Anggaran kurang! Klik "Hari Berikutnya ▶" untuk tambah Rp 15M.`;
+          return;
+        }
+        budget -= tool.cost; reductionPM += tool.drop; tile.bounce = 1;
+        if (tool.id === 'park') tile.builtPark = true;
+        else if (tool.id === 'mrt') { tile.builtMrt = true; mrtCount += 1; }
+        else tile.upgrade = tool.id;
+        const p = isoToScreen(tile.r, tile.c);
+        floaters.push({ x: p.x, y: p.y - 10, text: `-${tool.drop} PM2.5!`, life: 1.1 });
+        document.getElementById('hintPill').textContent = `${tool.name} terpasang di ${tile.name}!`;
+      }
+      updateHUD();
+    }
+
+    canvas.addEventListener('mousemove', e => { hoverTile = screenToIso(e.clientX, e.clientY); });
+    canvas.addEventListener('mouseleave', () => { hoverTile = null; });
+    canvas.addEventListener('click', e => handleClick(e.clientX, e.clientY));
+    canvas.addEventListener('touchstart', e => { if (e.touches.length === 1) handleClick(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    function closeIntro() { document.getElementById('introModal').classList.add('hidden'); }
+
+    function resetGame() {
+      map = createInitialMap();
+      day = 1; budget = 140; reductionPM = 0; mrtCount = 0;
+      displayPM = basePM; won = false; selectedTool = 'park'; selectedTile = { r: 1, c: 3 };
+      document.getElementById('winModal').classList.add('hidden');
+      initEntities(); selectTool('park'); updateHUD();
+    }
+
+    let lastTs = performance.now();
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      updateAndDraw(dt);
+      requestAnimationFrame(loop);
+    }
+
+    resize();
+    resetGame();
+    if (new URLSearchParams(window.location.search).get('play') === '1') closeIntro();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
